@@ -643,6 +643,17 @@ export const calculateModelPrice = ({
     }
   }
 
+  if (record.video_pricing) {
+    return {
+      isVideoDynamic: true,
+      videoPricing: record.video_pricing,
+      isPerToken: false,
+      isTokensDisplay: quotaDisplayType === 'TOKENS',
+      usedGroup,
+      usedGroupRatio,
+    };
+  }
+
   // 2. 根据计费类型计算价格
   if (record.quota_type === 0) {
     // 按量计费
@@ -762,6 +773,26 @@ export const calculateModelPrice = ({
 };
 
 export const getModelPriceItems = (priceData, t, quotaDisplayType = 'USD') => {
+  if (priceData.isVideoDynamic) {
+    const rowCount = Array.isArray(priceData.videoPricing?.rows)
+      ? priceData.videoPricing.rows.length
+      : 0;
+    return [
+      {
+        key: 'video-dynamic',
+        label: t('视频动态计费'),
+        value: t('{{count}}档价格', { count: rowCount }),
+        suffix: t('按分辨率/输入类型结算'),
+      },
+      {
+        key: 'video-group',
+        label: t('分组倍率'),
+        value: priceData.usedGroupRatio ?? 1,
+        suffix: 'x',
+      },
+    ];
+  }
+
   if (priceData.isPerToken) {
     if (quotaDisplayType === 'TOKENS' || priceData.isTokensDisplay) {
       return [
@@ -943,7 +974,6 @@ export const createCardProPagination = ({
 // 模型定价筛选条件默认值
 const DEFAULT_PRICING_FILTERS = {
   search: '',
-  showWithRecharge: false,
   currency: 'USD',
   showRatio: false,
   viewMode: 'card',
@@ -959,7 +989,6 @@ const DEFAULT_PRICING_FILTERS = {
 // 重置模型定价筛选条件
 export const resetPricingFilters = ({
   handleChange,
-  setShowWithRecharge,
   setCurrency,
   setShowRatio,
   setViewMode,
@@ -972,7 +1001,6 @@ export const resetPricingFilters = ({
   setTokenUnit,
 }) => {
   handleChange?.(DEFAULT_PRICING_FILTERS.search);
-  setShowWithRecharge?.(DEFAULT_PRICING_FILTERS.showWithRecharge);
   setCurrency?.(DEFAULT_PRICING_FILTERS.currency);
   setShowRatio?.(DEFAULT_PRICING_FILTERS.showRatio);
   setViewMode?.(DEFAULT_PRICING_FILTERS.viewMode);

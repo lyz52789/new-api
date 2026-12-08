@@ -53,6 +53,7 @@ func SetApiRouter(router *gin.Engine) {
 
 		// Universal secure verification routes
 		apiRouter.POST("/verify", middleware.UserAuth(), middleware.CriticalRateLimit(), controller.UniversalVerify)
+		registerSeedanceAssetRoutes(apiRouter)
 
 		affiliateRoute := apiRouter.Group("/affiliate")
 		affiliateRoute.Use(middleware.UserAuth())
@@ -386,5 +387,49 @@ func SetApiRouter(router *gin.Engine) {
 			deploymentsRoute.POST("/:id/extend", controller.ExtendDeployment)
 			deploymentsRoute.DELETE("/:id", controller.DeleteDeployment)
 		}
+	}
+}
+
+func registerSeedanceAssetRoutes(apiRouter *gin.RouterGroup) {
+	seedancePublic := apiRouter.Group("/seedance/public/authorization")
+	seedancePublic.Use(middleware.CriticalRateLimit())
+	{
+		seedancePublic.POST("/details", controller.GetSeedancePublicAuthorizationDetails)
+		seedancePublic.POST("/consent", controller.AcceptSeedancePublicAuthorizationConsent)
+		seedancePublic.POST("/revoke", controller.RevokeSeedancePublicAuthorization)
+	}
+
+	actors := apiRouter.Group("/seedance/actors")
+	actors.Use(middleware.UserAuth())
+	{
+		actors.GET("", controller.ListSeedanceActors)
+		actors.POST("", controller.CreateSeedanceActor)
+		actors.PUT("/:actor_id", controller.RenameSeedanceActor)
+		actors.PATCH("/:actor_id", controller.RenameSeedanceActor)
+		actors.DELETE("/:actor_id", controller.DeleteSeedanceActor)
+		actors.GET("/:actor_id/authorization", controller.GetSeedanceActorAuthorization)
+		actors.POST("/:actor_id/authorization/session", controller.CreateSeedanceActorAuthorizationSession)
+		actors.POST("/:actor_id/authorization/result", controller.GetSeedanceActorAuthorizationResult)
+		actors.POST("/:actor_id/authorization/revoke", controller.RevokeSeedanceActor)
+		actors.GET("/:actor_id/assets", controller.ListSeedanceActorAssets)
+		actors.POST("/:actor_id/assets", controller.CreateSeedanceActorAsset)
+		actors.GET("/:actor_id/assets/:id", controller.GetSeedanceActorAsset)
+		actors.PUT("/:actor_id/assets/:id", controller.UpdateSeedanceActorAsset)
+		actors.PATCH("/:actor_id/assets/:id", controller.UpdateSeedanceActorAsset)
+		actors.DELETE("/:actor_id/assets/:id", controller.DeleteSeedanceActorAsset)
+	}
+
+	seedance := apiRouter.Group("/seedance/assets")
+	seedance.Use(middleware.UserAuth())
+	{
+		seedance.GET("/authorization", controller.GetSeedanceAuthorizationStatus)
+		seedance.POST("/authorization/session", controller.CreateSeedanceAuthorizationSession)
+		seedance.POST("/authorization/result", controller.GetSeedanceAuthorizationResult)
+		seedance.GET("", controller.ListSeedanceAssets)
+		seedance.POST("", controller.CreateSeedanceAsset)
+		seedance.GET("/:id", controller.GetSeedanceAsset)
+		seedance.PUT("/:id", controller.UpdateSeedanceAsset)
+		seedance.PATCH("/:id", controller.UpdateSeedanceAsset)
+		seedance.DELETE("/:id", controller.DeleteSeedanceAsset)
 	}
 }

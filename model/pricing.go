@@ -1,8 +1,8 @@
 package model
 
 import (
-	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 
 	"sync"
@@ -32,7 +32,32 @@ type Pricing struct {
 	AudioCompletionRatio   *float64                `json:"audio_completion_ratio,omitempty"`
 	EnableGroup            []string                `json:"enable_groups"`
 	SupportedEndpointTypes []constant.EndpointType `json:"supported_endpoint_types"`
+	VideoPricing           *VideoPricing           `json:"video_pricing,omitempty"`
 	PricingVersion         string                  `json:"pricing_version,omitempty"`
+}
+
+type VideoPricing struct {
+	BillingMode       string            `json:"billing_mode"`
+	Currency          string            `json:"currency"`
+	GroupRatioApplied bool              `json:"group_ratio_applied"`
+	Formula           string            `json:"formula"`
+	Rows              []VideoPricingRow `json:"rows"`
+}
+
+type VideoPricingRow struct {
+	Resolution             string  `json:"resolution"`
+	Scenario               string  `json:"scenario"`
+	ScenarioLabel          string  `json:"scenario_label"`
+	OfficialUSDPerMTokens  float64 `json:"-"`
+	SaleRMBPerMTokens      float64 `json:"sale_rmb_per_m_tokens,omitempty"`
+	OfficialUSDPerVideo    float64 `json:"-"`
+	SaleRMBPerVideo        float64 `json:"sale_rmb_per_video,omitempty"`
+	OfficialUSDPerSecond   float64 `json:"-"`
+	SaleRMBPerSecond       float64 `json:"sale_rmb_per_second,omitempty"`
+	OfficialUSDPerVideoMin float64 `json:"-"`
+	OfficialUSDPerVideoMax float64 `json:"-"`
+	SaleRMBPerVideoMin     float64 `json:"sale_rmb_per_video_min,omitempty"`
+	SaleRMBPerVideoMax     float64 `json:"sale_rmb_per_video_max,omitempty"`
 }
 
 type PricingVendor struct {
@@ -208,7 +233,7 @@ func updatePricing() {
 			continue
 		}
 		var raw map[string]interface{}
-		if err := json.Unmarshal([]byte(meta.Endpoints), &raw); err == nil {
+		if err := common.Unmarshal([]byte(meta.Endpoints), &raw); err == nil {
 			endpoints := make([]string, 0, len(raw))
 			for k, v := range raw {
 				switch v.(type) {
@@ -252,7 +277,7 @@ func updatePricing() {
 			continue
 		}
 		var raw map[string]interface{}
-		if err := json.Unmarshal([]byte(meta.Endpoints), &raw); err == nil {
+		if err := common.Unmarshal([]byte(meta.Endpoints), &raw); err == nil {
 			for k, v := range raw {
 				switch val := v.(type) {
 				case string:
@@ -319,6 +344,7 @@ func updatePricing() {
 			audioCompletionRatio := ratio_setting.GetAudioCompletionRatio(model)
 			pricing.AudioCompletionRatio = &audioCompletionRatio
 		}
+		attachVideoPricing(&pricing)
 		pricingMap = append(pricingMap, pricing)
 	}
 
@@ -343,4 +369,133 @@ func updatePricing() {
 // GetSupportedEndpointMap 返回全局端点到路径的映射
 func GetSupportedEndpointMap() map[string]common.EndpointInfo {
 	return supportedEndpointMap
+}
+
+type bytePlusVideoSaleCalculator struct {
+	baseOfficialUSDPerMTokens float64
+	baseSaleRMBPerMTokens     float64
+}
+
+func newBytePlusVideoSaleCalculator(modelRatio, baseOfficialUSDPerMTokens float64) bytePlusVideoSaleCalculator {
+	return bytePlusVideoSaleCalculator{
+		baseOfficialUSDPerMTokens: baseOfficialUSDPerMTokens,
+		baseSaleRMBPerMTokens:     modelRatio * 2,
+	}
+}
+
+func (c bytePlusVideoSaleCalculator) saleRMB(officialUSD float64) float64 {
+	if c.baseOfficialUSDPerMTokens <= 0 || c.baseSaleRMBPerMTokens <= 0 {
+		return 0
+	}
+	return math.Round(officialUSD*c.baseSaleRMBPerMTokens/c.baseOfficialUSDPerMTokens*10000) / 10000
+}
+
+func seedance20VideoRows(calc bytePlusVideoSaleCalculator) []VideoPricingRow {
+	return []VideoPricingRow{
+		seedance20NoVideoRow(calc, "480p", 7.0, 0.35, 0.07),
+		seedance20NoVideoRow(calc, "720p", 7.0, 0.76, 0.15),
+		seedance20NoVideoRow(calc, "1080p", 7.7, 1.87, 0.37),
+		seedance20NoVideoRow(calc, "4k", 4.0, 3.89, 0.78),
+		seedance20VideoInputRow(calc, "480p", 4.3, 0.39, 0.86),
+		seedance20VideoInputRow(calc, "720p", 4.3, 0.84, 1.86),
+		seedance20VideoInputRow(calc, "1080p", 4.7, 2.06, 4.57),
+		seedance20VideoInputRow(calc, "4k", 2.4, 4.20, 9.33),
+	}
+}
+
+func seedance20FastVideoRows(calc bytePlusVideoSaleCalculator) []VideoPricingRow {
+	return []VideoPricingRow{
+		seedance20NoVideoRow(calc, "480p", 5.6, 0.28, 0.06),
+		seedance20NoVideoRow(calc, "720p", 5.6, 0.60, 0.12),
+		seedance20VideoInputRow(calc, "480p", 3.3, 0.30, 0.66),
+		seedance20VideoInputRow(calc, "720p", 3.3, 0.64, 1.43),
+	}
+}
+
+func seedance20NoVideoRow(calc bytePlusVideoSaleCalculator, resolution string, usdPerMTokens, usdPerVideo, usdPerSecond float64) VideoPricingRow {
+	return VideoPricingRow{
+		Resolution:            resolution,
+		Scenario:              "text_or_image_to_video",
+		ScenarioLabel:         "文本/图片生成视频",
+		OfficialUSDPerMTokens: usdPerMTokens,
+		SaleRMBPerMTokens:     calc.saleRMB(usdPerMTokens),
+		OfficialUSDPerVideo:   usdPerVideo,
+		SaleRMBPerVideo:       calc.saleRMB(usdPerVideo),
+		OfficialUSDPerSecond:  usdPerSecond,
+		SaleRMBPerSecond:      calc.saleRMB(usdPerSecond),
+	}
+}
+
+func seedance20VideoInputRow(calc bytePlusVideoSaleCalculator, resolution string, usdPerMTokens, usdPerVideoMin, usdPerVideoMax float64) VideoPricingRow {
+	return VideoPricingRow{
+		Resolution:             resolution,
+		Scenario:               "video_to_video",
+		ScenarioLabel:          "视频输入生成视频",
+		OfficialUSDPerMTokens:  usdPerMTokens,
+		SaleRMBPerMTokens:      calc.saleRMB(usdPerMTokens),
+		OfficialUSDPerVideoMin: usdPerVideoMin,
+		OfficialUSDPerVideoMax: usdPerVideoMax,
+		SaleRMBPerVideoMin:     calc.saleRMB(usdPerVideoMin),
+		SaleRMBPerVideoMax:     calc.saleRMB(usdPerVideoMax),
+	}
+}
+
+func seedance15VideoRows(calc bytePlusVideoSaleCalculator) []VideoPricingRow {
+	return []VideoPricingRow{
+		seedance15Row(calc, "480p", "audio", "带音频", 2.4, 0.12),
+		seedance15Row(calc, "480p", "silent", "无音频", 1.2, 0.06),
+		seedance15Row(calc, "480p", "draft_audio", "草稿模式带音频", 2.4, 0.07),
+		seedance15Row(calc, "480p", "draft_silent", "草稿模式无音频", 1.2, 0.04),
+		seedance15Row(calc, "720p", "audio", "带音频", 2.4, 0.26),
+		seedance15Row(calc, "720p", "silent", "无音频", 1.2, 0.13),
+		seedance15Row(calc, "1080p", "audio", "带音频", 2.4, 0.58),
+		seedance15Row(calc, "1080p", "silent", "无音频", 1.2, 0.29),
+	}
+}
+
+func seedance15Row(calc bytePlusVideoSaleCalculator, resolution, scenario, scenarioLabel string, usdPerMTokens, usdPerVideo float64) VideoPricingRow {
+	const officialDurationSeconds = 5.0
+	return VideoPricingRow{
+		Resolution:            resolution,
+		Scenario:              scenario,
+		ScenarioLabel:         scenarioLabel,
+		OfficialUSDPerMTokens: usdPerMTokens,
+		SaleRMBPerMTokens:     calc.saleRMB(usdPerMTokens),
+		OfficialUSDPerVideo:   usdPerVideo,
+		SaleRMBPerVideo:       calc.saleRMB(usdPerVideo),
+		OfficialUSDPerSecond:  usdPerVideo / officialDurationSeconds,
+		SaleRMBPerSecond:      calc.saleRMB(usdPerVideo / officialDurationSeconds),
+	}
+}
+
+func attachVideoPricing(pricing *Pricing) {
+	switch pricing.ModelName {
+	case "Seedance-2.0-海外版", "doubao-seedance-2-0-260128":
+		calc := newBytePlusVideoSaleCalculator(pricing.ModelRatio, 7.0)
+		pricing.VideoPricing = &VideoPricing{
+			BillingMode:       "resolution_usage_tokens",
+			Currency:          "CNY",
+			GroupRatioApplied: false,
+			Formula:           "按分辨率、输入类型和实际用量动态计费；¥/条、¥/秒为官方价格折算参考，最终扣费以任务完成后的实际 tokens 为准",
+			Rows:              seedance20VideoRows(calc),
+		}
+	case "Seedance-2.0-fast-海外版", "doubao-seedance-2-0-fast-260128":
+		calc := newBytePlusVideoSaleCalculator(pricing.ModelRatio, 5.6)
+		pricing.VideoPricing = &VideoPricing{
+			BillingMode:       "resolution_usage_tokens",
+			Currency:          "CNY",
+			GroupRatioApplied: false,
+			Formula:           "fast 仅支持 480p/720p；¥/条、¥/秒为官方价格折算参考，最终扣费以任务完成后的实际 tokens 为准",
+			Rows:              seedance20FastVideoRows(calc),
+		}
+	case "Seedance-1.5-pro-海外版", "doubao-seedance-1-5-pro-251215":
+		calc := newBytePlusVideoSaleCalculator(pricing.ModelRatio, 2.4)
+		pricing.VideoPricing = &VideoPricing{
+			BillingMode:       "resolution_audio_usage_tokens",
+			Currency:          "CNY",
+			GroupRatioApplied: false,
+			Formula:           "按分辨率、是否生成音频和实际用量动态计费；¥/条、¥/秒按官方 5 秒视频价格折算，generate_audio=false 时使用无音频售价",
+			Rows:              seedance15VideoRows(calc),
+		}
+	}
 }

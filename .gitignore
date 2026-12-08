@@ -8,7 +8,6 @@ upload
 build
 *.db-journal
 logs
-web/dist
 .env
 one-api
 new-api
@@ -31,3 +30,4 @@ data/
 .gopath
 
 token_estimator_test.go
+.gstack/
